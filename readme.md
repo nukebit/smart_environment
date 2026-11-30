@@ -269,6 +269,11 @@ De testen starten de backend zelf, met een **eigen tijdelijke database**. Je eig
 | Map / bestand | Soort test | Wat wordt getest |
 |---|---|---|
 | `Unit/ValidatieTests.cs` | Unit test | Invoercontrole (`ApiFilters.Validate`), foutmeldingen, rollen |
+| `Unit/ClassroomValidationTests.cs` | Unit test | Grenswaarden: verplichte velden, gelijke/omgekeerde grenzen, fysieke grenzen en niet-eindige getallen |
+| `Unit/WarningEvaluatorTests.cs` | Unit test | Onder/boven/exact op de grens, ongeldige sensorwaarden en tijdstippen |
+| `Integration/WarningMonitorTests.cs` | SQLite-integratietest | Bevestiging na één minuut, geen dubbele meldingen, herstel, bronfouten en grenzen per lokaal |
+| `Integration/WarningEndpointsTests.cs` | HTTP-integratietest | Bevestigde meldingen, persoonlijke leesstatus, verwijderen, autorisatie en CSRF |
+| `Integration/WeatherEndpointsTests.cs` | HTTP-integratietest | Echte WeatherService met een vaste Open-Meteo-testbron: waarden, toegang, bronfouten, ongeldige data en hergebruik van de cache |
 | `Integration/AuthEndpointsTests.cs` | HTTP-integratietest | Inloggen, CSRF, `/me`, uitloggen |
 | `Integration/UserEndpointsTests.cs` | HTTP-integratietest | Rolbeleid (401 / 403) en CRUD van accounts |
 | `Integration/LockoutTests.cs` | Security test | Account geblokkeerd na 5 foute wachtwoorden |
@@ -277,6 +282,16 @@ De testen starten de backend zelf, met een **eigen tijdelijke database**. Je eig
 
 Testnamen volgen `Methode_Scenario_Verwachting`, bijvoorbeeld `GetUsers_AlsDocent_Geeft403`.
 Nieuwe testbestanden zet je **in** de map `tests/SmartEnvironment.Api.Tests` (bijvoorbeeld in `Unit/` of `Integration/`), anders worden ze niet meegebouwd.
+
+Alleen de grenswaarden-, waarschuwingen- en weertesten uitvoeren:
+
+```powershell
+dotnet test tests/SmartEnvironment.Api.Tests --filter "FullyQualifiedName~Warning|FullyQualifiedName~WeatherEndpoints|FullyQualifiedName~ClassroomValidation|FullyQualifiedName~ClassroomManagement"
+```
+
+De HTTP-tests schakelen de sensorachtergrondtaken uit. De monitortests gebruiken een eigen SQLite-database in het geheugen, vaste sensorwaarden en een bestuurbare klok. Daardoor testen ze exact 59 en 60 seconden zonder echt te wachten of de sensor-API aan te roepen. De weertests vervangen alleen het HTTP-antwoord van Open-Meteo; de echte WeatherService en API verwerken dat antwoord. Ze vereisen geen internetverbinding en testen cachehergebruik, niet de exacte vervaltijd van vijftien minuten.
+
+De compacte selectie richt zich op de kernscenario's voor grenswaarden, waarschuwingen en weerdata. De bestaande 100 gevallen zijn behouden. De bijdrage bevat nu 57 aanvullende gevallen: 2 grensvalidaties, 25 evaluatorgevallen, 9 monitorgevallen, 13 waarschuwing-API-gevallen en 8 weergevallen. De volledige run op 30 november 2026 slaagde: **157 uitgevoerd, 157 geslaagd, 0 mislukt, 0 overgeslagen**. Bewijs: `tests/SmartEnvironment.Api.Tests/TestResults/essential-tests.trx` (lokaal gegenereerd, niet in Git). Dit is backendbewijs; een volledige browser- of echte-sensortest valt hier niet onder.
 
 Code coverage meten:
 
