@@ -31,9 +31,11 @@ public class TestApp : IAsyncLifetime
 
     private readonly TestFactory factory;
 
-    public TestApp()
+    public TestApp() : this(null) { }
+
+    internal TestApp(Action<IServiceCollection>? configureServices)
     {
-        factory = new TestFactory($"Data Source={databasePath}");
+        factory = new TestFactory($"Data Source={databasePath}", configureServices);
     }
 
     // Al ingelogde clients die alle tests van een klasse delen.
@@ -151,7 +153,7 @@ public class TestApp : IAsyncLifetime
     private record CsrfResponse(string Token);
 
     // Zet de backend in testmodus: eigen database en vaste instellingen.
-    private sealed class TestFactory(string connectionString) : WebApplicationFactory<Program>
+    private sealed class TestFactory(string connectionString, Action<IServiceCollection>? configureServices) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -179,6 +181,7 @@ public class TestApp : IAsyncLifetime
                     && (s.ImplementationType == typeof(WarningMonitor)
                         || s.ImplementationType == typeof(SensorHistorySyncService))).ToList())
                     services.Remove(service);
+                configureServices?.Invoke(services);
             });
         }
     }
