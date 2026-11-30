@@ -92,6 +92,7 @@ public class ClassroomValidationTests
     [InlineData(-0.1, 70.0)]
     [InlineData(40.0, 100.1)]
     [InlineData(70.0, 40.0)]
+    [InlineData(50.0, 50.0)]
     public void Validate_ClassroomWithInvalidHumidityRange_ReturnsHumidityError(double minimum, double maximum)
     {
         var request = CreateValidClassroomRequest();
@@ -105,6 +106,7 @@ public class ClassroomValidationTests
     [InlineData(0.0, 1028.0)]
     [InlineData(-1.0, 1028.0)]
     [InlineData(1028.0, 1008.0)]
+    [InlineData(1018.0, 1018.0)]
     public void Validate_ClassroomWithInvalidPressureRange_ReturnsPressureError(double minimum, double maximum)
     {
         var request = CreateValidClassroomRequest();
