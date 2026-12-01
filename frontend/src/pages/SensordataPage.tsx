@@ -842,7 +842,15 @@ export default function SensordataPage() {
                       <>
                         <span>·</span>
                         <span className="font-medium text-slate-700 dark:text-slate-300">
-                          Laatste meting ({new Date(latestMeasurement.timestamp).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}):{' '}
+                          Laatste meting ({(() => {
+                            const dt = new Date(latestMeasurement.timestamp);
+                            const now = new Date();
+                            const isToday = dt.getFullYear() === now.getFullYear()
+                              && dt.getMonth() === now.getMonth()
+                              && dt.getDate() === now.getDate();
+                            const tijd = dt.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                            return isToday ? tijd : `${formatDatumKort(dt)} ${dt.getFullYear()}, ${tijd}`;
+                          })()}):{' '}
                           {(() => {
                             const v = geselecteerdSensortype === 'temperatuur'
                               ? latestMeasurement.temperature
@@ -1154,6 +1162,22 @@ export default function SensordataPage() {
                   })()}
                 </svg>
 
+                {/* LEGE STATUS WANNEER ER GEEN METINGEN ZIJN */}
+                {meetData.length === 0 && (
+                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                    <div className="rounded-xl border border-slate-200/80 bg-white/90 px-4 py-2.5 text-center shadow-xs backdrop-blur-xs dark:border-slate-700 dark:bg-slate-900/90">
+                      <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        Geen metingen beschikbaar voor deze periode
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        {sensorOnline === false
+                          ? 'De gekoppelde sensor is momenteel offline.'
+                          : 'Er zijn nog geen opgeslagen metingen gevonden.'}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 {/* SLIMME HOVER TOOLTIP */}
                 {hoveredPoint && (() => {
                   const isNearTop = hoveredPoint.y < 85;
@@ -1203,10 +1227,10 @@ export default function SensordataPage() {
                     Gemiddelde
                   </span>
                   <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                    {statistieken.avg.toString().replace('.', ',')}{huidigeSensor.eenheid}
+                    {meetData.length === 0 ? '–' : `${statistieken.avg.toString().replace('.', ',')}${huidigeSensor.eenheid}`}
                   </p>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    +0,8{huidigeSensor.eenheid} t.o.v. vorige periode
+                    {meetData.length === 0 ? 'Geen metingen in deze periode' : '+0,8' + huidigeSensor.eenheid + ' t.o.v. vorige periode'}
                   </p>
                 </article>
 
@@ -1219,7 +1243,7 @@ export default function SensordataPage() {
                     Minimale waarde
                   </span>
                   <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                    {statistieken.min.toString().replace('.', ',')}{huidigeSensor.eenheid}
+                    {meetData.length === 0 ? '–' : `${statistieken.min.toString().replace('.', ',')}${huidigeSensor.eenheid}`}
                   </p>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                     Laagste punt in geselecteerde periode
@@ -1235,7 +1259,7 @@ export default function SensordataPage() {
                     Maximale waarde
                   </span>
                   <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                    {statistieken.max.toString().replace('.', ',')}{huidigeSensor.eenheid}
+                    {meetData.length === 0 ? '–' : `${statistieken.max.toString().replace('.', ',')}${huidigeSensor.eenheid}`}
                   </p>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                     Hoogste punt in geselecteerde periode
