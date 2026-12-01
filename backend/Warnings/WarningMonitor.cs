@@ -4,8 +4,9 @@ using SmartEnvironment.Api.Sensors;
 
 namespace SmartEnvironment.Api.Warnings;
 
-public class WarningMonitor(IServiceScopeFactory scopes, ILogger<WarningMonitor> logger) : BackgroundService
+public class WarningMonitor(IServiceScopeFactory scopes, ILogger<WarningMonitor> logger, TimeProvider? timeProvider = null) : BackgroundService
 {
+    private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
@@ -40,7 +41,7 @@ public class WarningMonitor(IServiceScopeFactory scopes, ILogger<WarningMonitor>
             var measurement = reading.Measurement;
             // Transport errors are not evidence that a device is offline or recovered.
             if (measurement is null) { failed = true; continue; }
-            var now = DateTime.UtcNow;
+            var now = clock.GetUtcNow().UtcDateTime;
             MeasurementLimit[] limits = [
                 new() { Id = "temperature", Minimum = room.TemperatureMinimum, Maximum = room.TemperatureMaximum },
                 new() { Id = "humidity", Minimum = room.HumidityMinimum, Maximum = room.HumidityMaximum },
@@ -91,7 +92,7 @@ public class WarningMonitor(IServiceScopeFactory scopes, ILogger<WarningMonitor>
             }
         }
         status.Error = failed ? "Sensordata konden niet volledig worden opgehaald. Bestaande meldingen blijven bewaard." : null;
-        if (!failed) status.LastSuccessAt = DateTime.UtcNow;
+        if (!failed) status.LastSuccessAt = clock.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync(ct);
     }
 }
