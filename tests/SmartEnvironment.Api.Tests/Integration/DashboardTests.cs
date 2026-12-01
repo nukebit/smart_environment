@@ -7,13 +7,21 @@ namespace SmartEnvironment.Api.Tests.Integration;
 
 public class DashboardTests
 {
-    private static TestApp CreateTestApp()
+    private static TestApp CreateTestApp(
+        int measurementAgeMinutes = 0,
+        bool missingMeasurement = false,
+        bool missingHumidity = false,
+        bool sensorServiceUnavailable = false)
     {
         return new TestApp(services =>
         {
             services.AddHttpClient<UrbanSenseService>()
                 .ConfigurePrimaryHttpMessageHandler(
-                    () => new FakeSensorHandler());
+                    () => new FakeSensorHandler(
+                        measurementAgeMinutes,
+                        missingMeasurement,
+                        missingHumidity,
+                        sensorServiceUnavailable));
         });
     }
 
@@ -81,18 +89,126 @@ public class DashboardTests
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
+    // D01 - Controleer of verouderde sensordata als offline wordt gemarkeerd.
+    [Fact]
+    public async Task GetRoomData_StaleMeasurement_ReturnsOffline()
+    {
+        await using var app = new AsyncTestApp(CreateTestApp(6));
+        await app.Instance.InitializeAsync();
+
+        var response = await app.Instance.DocentClient.GetAsync(
+            "/api/sensors/room-data?room=2.14&limit=1");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var data = await response.Content
+            .ReadFromJsonAsync<RoomDataResponse>();
+
+        Assert.NotNull(data);
+        Assert.NotNull(data.Latest);
+        Assert.False(data.IsOnline);
+
+        Assert.Equal(21.5, data.Latest.Temperature);
+        Assert.Equal(55.0, data.Latest.Humidity);
+        Assert.Equal(1013.0, data.Latest.Pressure);
+    }
+
+    // D01 - Controleer de verwerking van ontbrekende sensordata.
+    [Fact]
+    public async Task GetRoomData_MissingMeasurement_ReturnsOffline()
+    {
+        await using var app = new AsyncTestApp(
+            CreateTestApp(missingMeasurement: true));
+
+        await app.Instance.InitializeAsync();
+
+        var response = await app.Instance.DocentClient.GetAsync(
+            "/api/sensors/room-data?room=2.14&limit=1");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var data = await response.Content
+            .ReadFromJsonAsync<RoomDataResponse>();
+
+        Assert.NotNull(data);
+        Assert.Null(data.Latest);
+        Assert.False(data.IsOnline);
+    }
+
+    // D01 / TF01 - Controleer een gedeeltelijk ontbrekende meting.
+    [Fact]
+    public async Task GetRoomData_MissingHumidity_PreservesOtherValues()
+    {
+        await using var app = new AsyncTestApp(
+            CreateTestApp(missingHumidity: true));
+
+        await app.Instance.InitializeAsync();
+
+        var response = await app.Instance.DocentClient.GetAsync(
+            "/api/sensors/room-data?room=2.14&limit=1");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var data = await response.Content
+            .ReadFromJsonAsync<RoomDataResponse>();
+
+        Assert.NotNull(data);
+        Assert.NotNull(data.Latest);
+
+        Assert.Equal(21.5, data.Latest.Temperature);
+        Assert.Null(data.Latest.Humidity);
+        Assert.Equal(1013.0, data.Latest.Pressure);
+    }
+
+    // D05 - Controleer de afhandeling van een externe sensorbronfout.
+    [Fact]
+    public async Task GetRoomData_SensorServiceUnavailable_ReturnsOffline()
+    {
+        await using var app = new AsyncTestApp(
+            CreateTestApp(sensorServiceUnavailable: true));
+
+        await app.Instance.InitializeAsync();
+
+        var response = await app.Instance.DocentClient.GetAsync(
+            "/api/sensors/room-data?room=2.14&limit=1");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var data = await response.Content
+            .ReadFromJsonAsync<RoomDataResponse>();
+
+        Assert.NotNull(data);
+        Assert.Null(data.Latest);
+        Assert.False(data.IsOnline);
+    }
+
     private record RoomDataResponse(
         string Room,
         string DeviceId,
         bool IsOnline,
         UrbanSenseMeasurement? Latest);
 
-    private sealed class FakeSensorHandler : HttpMessageHandler
+    private sealed class FakeSensorHandler(
+    int measurementAgeMinutes,
+    bool missingMeasurement,
+    bool missingHumidity,
+    bool sensorServiceUnavailable)
+    : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
+            if (sensorServiceUnavailable)
+            {
+                return Task.FromResult(new HttpResponseMessage(
+                    HttpStatusCode.ServiceUnavailable));
+            }
+            if (missingMeasurement)
+        {
+            return Task.FromResult(new HttpResponseMessage(
+                HttpStatusCode.NotFound));
+        }
             var path = request.RequestUri!.AbsolutePath;
 
             var deviceId = path.Contains("rijswijk-02")
@@ -102,9 +218,9 @@ public class DashboardTests
             var measurement = new UrbanSenseMeasurement
             {
                 DeviceId = deviceId,
-                Timestamp = DateTime.UtcNow,
+                Timestamp = DateTime.UtcNow.AddMinutes(-measurementAgeMinutes),
                 Temperature = deviceId.EndsWith("02") ? 24.0 : 21.5,
-                Humidity = 55.0,
+                Humidity = missingHumidity ? null : 55.0,
                 Pressure = 1013.0
             };
 
