@@ -254,13 +254,19 @@ export default function DashboardPage() {
   }, [role]);
 
   // Open de gekozen pagina vanuit een dashboardkaart.
-  function handleNavigation(page: string) {
+  function handleNavigation(page: string, vanuitKaart = false) {
     if (page === 'Lokalen') {
       window.location.assign('/lokalen');
       return;
     }
     if (page === 'Waarschuwingen') {
-      window.location.assign('/waarschuwingen');
+      if (vanuitKaart && actiefLokaal) {
+        window.location.assign(
+          `/waarschuwingen?lokaalId=${actiefLokaal.id}`
+        );
+      } else {
+        window.location.assign('/waarschuwingen');
+      }
       return;
     }
     if (page === 'Beheer') {
@@ -688,7 +694,7 @@ export default function DashboardPage() {
 
                     <button
                       type="button"
-                      onClick={() => handleNavigation(kaart.pagina)}
+                      onClick={() => handleNavigation(kaart.pagina, true)}
                       aria-label={`Ga naar ${kaart.titel}`}
                       className="flex cursor-pointer rounded-md p-2 text-slate-400 transition hover:bg-slate-700/20 hover:text-emerald-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
                       >
@@ -709,7 +715,7 @@ export default function DashboardPage() {
                   </div>
 
                   <button
-                    onClick={() => handleNavigation(kaart.pagina)}
+                    onClick={() => handleNavigation(kaart.pagina, true)}
                     className="mt-auto flex cursor-pointer items-center gap-2 self-start text-sm font-semibold text-emerald-700 hover:underline"
                   >
                     {kaart.pagina === 'Lokalen' ? (isBeheerder ? 'Lokalen beheren' : 'Lokalen bekijken') : 'Bekijk'} <ArrowRight size={16} />
