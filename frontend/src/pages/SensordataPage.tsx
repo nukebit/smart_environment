@@ -627,10 +627,11 @@ export default function SensordataPage() {
 
                 {/* 3. FILTER: SENSORTYPE */}
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <label htmlFor="sensor-type" className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
                     Sensortype
                   </label>
                   <select
+                    id="sensor-type"
                     value={geselecteerdSensortype}
                     onChange={e => setGeselecteerdSensortype(e.target.value)}
                     className={`w-full cursor-pointer rounded-xl border px-3 py-2 text-sm transition focus:outline-none focus:ring-1 focus:ring-emerald-500 ${darkMode ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-200 bg-slate-50/50 text-slate-900'
@@ -646,10 +647,11 @@ export default function SensordataPage() {
 
                 {/* 4. FILTER: PERIODE */}
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <label htmlFor="sensor-periode" className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
                     Periode
                   </label>
                   <select
+                    id="sensor-periode"
                     value={geselecteerdePeriode}
                     onChange={e => setGeselecteerdePeriode(e.target.value)}
                     className={`w-full cursor-pointer rounded-xl border px-3 py-2 text-sm transition focus:outline-none focus:ring-1 focus:ring-emerald-500 ${darkMode ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-200 bg-slate-50/50 text-slate-900'
