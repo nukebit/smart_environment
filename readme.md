@@ -237,17 +237,69 @@ smart_environment/
 │   ├── Users/           Gebruikersbeheer (CRUD) voor de Beheerder
 │   ├── appsettings.json Verbinding met de database
 │   └── Program.cs       Start de server en koppelt alle onderdelen
-└── frontend/
-    ├── public/          Logo en andere afbeeldingen
-    └── src/
-        ├── components/  Stukken die op meerdere pagina's terugkomen (AppHeader)
-        ├── hooks/       Herbruikbare logica (useDarkMode)
-        ├── pages/       Eén bestand per pagina: LoginPage, DashboardPage, BeheerPage
-        ├── index.css    Tailwind en eigen kleuren
-        └── main.tsx     Kiest de pagina op basis van de URL
+├── frontend/
+│   ├── public/          Logo en andere afbeeldingen
+│   └── src/
+│       ├── components/  Stukken die op meerdere pagina's terugkomen (AppHeader)
+│       ├── hooks/       Herbruikbare logica (useDarkMode)
+│       ├── pages/       Eén bestand per pagina: LoginPage, DashboardPage, BeheerPage
+│       ├── index.css    Tailwind en eigen kleuren
+│       └── main.tsx     Kiest de pagina op basis van de URL
+└── tests/
+    └── SmartEnvironment.Api.Tests/
+        ├── Unit/          Unit testen (los, zonder server)
+        ├── Integration/   HTTP-integratietesten en security testen
+        └── TestApp.cs     Start de backend met een eigen test-database
 ```
 
 Nieuwe onderdelen (bijvoorbeeld sensordata) krijgen in `backend` een eigen map, zoals `Sensors/`, en in `frontend/src/pages` een eigen pagina.
+
+---
+
+## Testen
+
+De backend heeft automatische testen met **xUnit** in `tests/SmartEnvironment.Api.Tests`.
+
+```powershell
+dotnet test tests/SmartEnvironment.Api.Tests
+```
+
+De testen starten de backend zelf, met een **eigen tijdelijke database**. Je eigen `auth.db` en user-secrets worden niet gebruikt of aangepast. **Stop eerst de backend** (Ctrl+C), anders kan Windows de bestanden niet opnieuw bouwen.
+
+| Map / bestand | Soort test | Wat wordt getest |
+|---|---|---|
+| `Unit/ValidatieTests.cs` | Unit test | Invoercontrole (`ApiFilters.Validate`), foutmeldingen, rollen |
+| `Unit/ClassroomValidationTests.cs` | Unit test | Grenswaarden: verplichte velden, gelijke/omgekeerde grenzen, fysieke grenzen en niet-eindige getallen |
+| `Unit/WarningEvaluatorTests.cs` | Unit test | Onder/boven/exact op de grens, ongeldige sensorwaarden en tijdstippen |
+| `Integration/WarningMonitorTests.cs` | SQLite-integratietest | Bevestiging na één minuut, geen dubbele meldingen, herstel, bronfouten en grenzen per lokaal |
+| `Integration/WarningEndpointsTests.cs` | HTTP-integratietest | Bevestigde meldingen, persoonlijke leesstatus, verwijderen, autorisatie en CSRF |
+| `Integration/WeatherEndpointsTests.cs` | HTTP-integratietest | Echte WeatherService met een vaste Open-Meteo-testbron: waarden, toegang, bronfouten, ongeldige data en hergebruik van de cache |
+| `Integration/AuthEndpointsTests.cs` | HTTP-integratietest | Inloggen, CSRF, `/me`, uitloggen |
+| `Integration/UserEndpointsTests.cs` | HTTP-integratietest | Rolbeleid (401 / 403) en CRUD van accounts |
+| `Integration/LockoutTests.cs` | Security test | Account geblokkeerd na 5 foute wachtwoorden |
+| `Integration/RateLimitTests.cs` | Security test | Maximaal 20 login-verzoeken per minuut (429) |
+| `TestApp.cs` | Hulpklasse | Start de backend met test-database en testaccounts |
+
+Testnamen volgen `Methode_Scenario_Verwachting`, bijvoorbeeld `GetUsers_AlsDocent_Geeft403`.
+Nieuwe testbestanden zet je **in** de map `tests/SmartEnvironment.Api.Tests` (bijvoorbeeld in `Unit/` of `Integration/`), anders worden ze niet meegebouwd.
+
+Alleen de grenswaarden-, waarschuwingen- en weertesten uitvoeren:
+
+```powershell
+dotnet test tests/SmartEnvironment.Api.Tests --filter "FullyQualifiedName~Warning|FullyQualifiedName~WeatherEndpoints|FullyQualifiedName~ClassroomValidation|FullyQualifiedName~ClassroomManagement"
+```
+
+De HTTP-tests schakelen de sensorachtergrondtaken uit. De monitortests gebruiken een eigen SQLite-database in het geheugen, vaste sensorwaarden en een bestuurbare klok. Daardoor testen ze exact 59 en 60 seconden zonder echt te wachten of de sensor-API aan te roepen. De weertests vervangen alleen het HTTP-antwoord van Open-Meteo; de echte WeatherService en API verwerken dat antwoord. Ze vereisen geen internetverbinding en testen cachehergebruik, niet de exacte vervaltijd van vijftien minuten.
+
+De compacte selectie richt zich op de kernscenario's voor grenswaarden, waarschuwingen en weerdata. De bestaande 100 gevallen zijn behouden. De bijdrage bevat nu 57 aanvullende gevallen: 2 grensvalidaties, 25 evaluatorgevallen, 9 monitorgevallen, 13 waarschuwing-API-gevallen en 8 weergevallen. De volledige run op 30 november 2026 slaagde: **157 uitgevoerd, 157 geslaagd, 0 mislukt, 0 overgeslagen**. Bewijs: `tests/SmartEnvironment.Api.Tests/TestResults/essential-tests.trx` (lokaal gegenereerd, niet in Git). Dit is backendbewijs; een volledige browser- of echte-sensortest valt hier niet onder.
+
+Code coverage meten:
+
+```powershell
+dotnet test tests/SmartEnvironment.Api.Tests --collect:"XPlat Code Coverage"
+```
+
+Het resultaat staat daarna in de map `TestResults`.
 
 ---
 
@@ -297,6 +349,7 @@ dotnet user-secrets set "UrbanSense:ApiKey" "KEY-UIT-DE-MAIL-VAN-DE-DOCENT"
 | `Port 5080 is already in use` | Er draait al een backend. Stop die met **Ctrl+C** of sluit de oude terminal |
 | `/api/...` geeft 401 terwijl je ingelogd bent | Je hebt de link vanuit een andere site geopend. **Typ** het adres zelf in de adresbalk (de cookie is `SameSite=Strict`) |
 | `dotnet ef` wordt niet herkend | Na `dotnet tool install --global dotnet-ef` de terminal sluiten en een nieuwe openen |
+| `dotnet test` zegt `total: 0` of `No test is available` | Het testbestand staat buiten de map `tests/SmartEnvironment.Api.Tests`. Verplaats het naar `Unit/` of `Integration/` in die map |
 
 ## Waarschuwingen en grenswaarden
 

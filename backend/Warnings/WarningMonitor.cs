@@ -4,8 +4,9 @@ using SmartEnvironment.Api.Sensors;
 
 namespace SmartEnvironment.Api.Warnings;
 
-public class WarningMonitor(IServiceScopeFactory scopes, ILogger<WarningMonitor> logger) : BackgroundService
+public class WarningMonitor(IServiceScopeFactory scopes, ILogger<WarningMonitor> logger, TimeProvider? timeProvider = null) : BackgroundService
 {
+    private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
@@ -40,7 +41,7 @@ public class WarningMonitor(IServiceScopeFactory scopes, ILogger<WarningMonitor>
             var measurement = reading.Measurement;
             // Transport errors are not evidence that a device is offline or recovered.
             if (measurement is null) { failed = true; continue; }
-            var now = DateTime.UtcNow;
+            var now = clock.GetUtcNow().UtcDateTime;
             MeasurementLimit[] limits = [
                 new() { Id = "temperature", Minimum = room.TemperatureMinimum, Maximum = room.TemperatureMaximum },
                 new() { Id = "humidity", Minimum = room.HumidityMinimum, Maximum = room.HumidityMaximum },
@@ -70,7 +71,7 @@ public class WarningMonitor(IServiceScopeFactory scopes, ILogger<WarningMonitor>
                 {
                     warning = new SensorWarning { LokaalId = room.Id, DeviceId = reading.DeviceId, Room = room.Naam, Building = room.Gebouw.Naam,
                         Kind = condition.Kind, Title = condition.Title, Advice = condition.Advice, Unit = condition.Unit,
-                        Value = condition.Value, Limit = condition.Limit, CreatedAt = now,
+                        Value = condition.Value, FirstValue = condition.Value, Limit = condition.Limit, CreatedAt = now,
                         MeasuredAt = measurement.Timestamp, IsOpen = true, Confirmed = condition.Immediate };
                     db.SensorWarnings.Add(warning);
                 }
@@ -82,10 +83,16 @@ public class WarningMonitor(IServiceScopeFactory scopes, ILogger<WarningMonitor>
                     warning.Value = condition.Value;
                     warning.Limit = condition.Limit;
                 }
+                else if (measurement.Timestamp == warning.MeasuredAt && warning.Value is null
+                    && condition.Kind.EndsWith("-invalid") && condition.Value is not null)
+                {
+                    // Vul oude meldingen alleen aan met de exact bijbehorende meting.
+                    warning.Value = condition.Value;
+                }
             }
         }
         status.Error = failed ? "Sensordata konden niet volledig worden opgehaald. Bestaande meldingen blijven bewaard." : null;
-        if (!failed) status.LastSuccessAt = DateTime.UtcNow;
+        if (!failed) status.LastSuccessAt = clock.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync(ct);
     }
 }
