@@ -310,8 +310,8 @@ export default function SensordataPage() {
     };
   };
 
-  // Hybride dataset: gebruikt altijd echte DB/API-data zodra beschikbaar, en vult alleen ontbrekende oudere historie aan
-  const { meetData, usesFallbackHistory } = useMemo(() => {
+  // Uitsluitend echte opgeslagen en live DB/API-metingen (geen mockdata op dagen zonder metingen)
+  const meetData = useMemo(() => {
     const extractValue = (m: TelemetryPoint) => {
       const rawVal = geselecteerdSensortype === 'temperatuur'
         ? m.temperature
@@ -325,12 +325,12 @@ export default function SensordataPage() {
       ? [...apiTelemetry].sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
       : [];
 
-    // 1. AFGELOPEN 24 UUR: uitsluitend echte live/opgeslagen metingen
-    if (geselecteerdePeriode === '24u') {
-      if (chronologisch.length === 0) {
-        return { meetData: [], usesFallbackHistory: false };
-      }
+    if (chronologisch.length === 0) {
+      return [];
+    }
 
+    // 1. AFGELOPEN 24 UUR: individuele metingen (tot max 24 punten)
+    if (geselecteerdePeriode === '24u') {
       const maxPoints = 24;
       const sampled: TelemetryPoint[] = [];
       if (chronologisch.length <= maxPoints) {
@@ -342,7 +342,7 @@ export default function SensordataPage() {
         }
       }
 
-      const points = sampled.map(m => {
+      return sampled.map(m => {
         const d = new Date(m.timestamp);
         const datum = `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
         const raw = extractValue(m);
@@ -356,100 +356,36 @@ export default function SensordataPage() {
           isOverschrijding: cl.isOverschrijding,
         };
       });
-
-      return { meetData: points, usesFallbackHistory: false };
     }
 
-    // 2. LANGERE PERIODES (7d, 30d, 3m): vervangt elk tijdvak automatisch door echte DB-metingen zodra aanwezig
-    const now = new Date();
-    const buildSlots = (): Array<{ datum: string; startMs: number; endMs: number; fallback: number }> => {
-      if (geselecteerdePeriode === '7d') {
-        const tempBase = [21.4, 22.8, 24.2, 23.7, 22.1, 19.5, 20.6];
-        const humBase = [52, 55, 68, 72, 64, 49, 54];
-        const pressBase = [1014, 1017, 1021, 1019, 1024, 1026, 1018];
-        return Array.from({ length: 7 }, (_, i) => {
-          const d = new Date(now);
-          d.setDate(now.getDate() - (6 - i));
-          const start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0).getTime();
-          const end = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999).getTime();
-          const fallback = geselecteerdSensortype === 'temperatuur'
-            ? tempBase[i]
-            : geselecteerdSensortype === 'luchtvochtigheid'
-              ? humBase[i]
-              : pressBase[i];
-          return { datum: formatDagDatumKort(d), startMs: start, endMs: end, fallback };
-        });
-      }
+    // 2. LANGERE PERIODES (7d, 30d, 3m): groepeer per dag, alleen dagen waarop echt gemeten is
+    const perDag = new Map<string, { date: Date; values: number[] }>();
+    for (const m of chronologisch) {
+      const raw = extractValue(m);
+      if (raw === null) continue;
+      const d = new Date(m.timestamp);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const bucket = perDag.get(key) ?? {
+        date: new Date(d.getFullYear(), d.getMonth(), d.getDate()),
+        values: [],
+      };
+      bucket.values.push(raw);
+      perDag.set(key, bucket);
+    }
 
-      if (geselecteerdePeriode === '30d') {
-        const offsets = [28, 24, 21, 17, 14, 10, 7, 3, 0];
-        const tempBase = [20.1, 21.3, 23.9, 22.4, 24.5, 23.1, 22.6, 21.8, 21.2];
-        const humBase = [51, 58, 64, 73, 66, 61, 55, 52, 56];
-        const pressBase = [1013, 1018, 1022, 1016, 1025, 1028, 1021, 1019, 1017];
-        return offsets.map((offset, i) => {
-          const d = new Date(now);
-          d.setDate(now.getDate() - offset);
-          const start = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1, 0, 0, 0).getTime();
-          const end = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999).getTime();
-          const fallback = geselecteerdSensortype === 'temperatuur'
-            ? tempBase[i]
-            : geselecteerdSensortype === 'luchtvochtigheid'
-              ? humBase[i]
-              : pressBase[i];
-          return { datum: formatDatumKort(d), startMs: start, endMs: end, fallback };
-        });
-      }
-
-      const intervals3m = [91, 84, 77, 70, 63, 56, 49, 42, 35, 28, 21, 14, 7, 0];
-      const tempBase = [18.2, 18.9, 19.8, 19.5, 20.4, 21.6, 21.2, 22.4, 21.5, 23.9, 22.3, 24.8, 23.1, 21.4];
-      const humBase = [45, 48, 52, 54, 58, 62, 59, 68, 64, 73, 67, 72, 61, 56];
-      const pressBase = [1012, 1014, 1018, 1016, 1021, 1025, 1019, 1022, 1017, 1029, 1024, 1030, 1023, 1018];
-      return intervals3m.map((offset, i) => {
-        const d = new Date(now);
-        d.setDate(now.getDate() - offset);
-        const start = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 3, 0, 0, 0).getTime();
-        const end = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999).getTime();
-        const fallback = geselecteerdSensortype === 'temperatuur'
-          ? tempBase[i]
-          : geselecteerdSensortype === 'luchtvochtigheid'
-            ? humBase[i]
-            : pressBase[i];
-        return { datum: formatDatumKort(d), startMs: start, endMs: end, fallback };
-      });
-    };
-
-    const slots = buildSlots();
-    let usedFallback = false;
-
-    const points = slots.map(slot => {
-      const realInSlot = chronologisch
-        .filter(m => {
-          const ms = new Date(m.timestamp).getTime();
-          return ms >= slot.startMs && ms <= slot.endMs;
-        })
-        .map(extractValue)
-        .filter((v): v is number => v !== null);
-
-      let val: number;
-      if (realInSlot.length > 0) {
-        const avg = realInSlot.reduce((sum, v) => sum + v, 0) / realInSlot.length;
-        val = Math.round(avg * 10) / 10;
-      } else {
-        usedFallback = true;
-        val = slot.fallback;
-      }
-
+    const dagenMetData = Array.from(perDag.values()).sort((a, b) => a.date.getTime() - b.date.getTime());
+    return dagenMetData.map(bucket => {
+      const avg = bucket.values.reduce((sum, v) => sum + v, 0) / bucket.values.length;
+      const val = Math.round(avg * 10) / 10;
       const cl = classifyValue(val);
       return {
-        datum: slot.datum,
+        datum: geselecteerdePeriode === '7d' ? formatDagDatumKort(bucket.date) : formatDatumKort(bucket.date),
         waarde: val,
         status: cl.status,
         statusText: cl.statusText,
         isOverschrijding: cl.isOverschrijding,
       };
     });
-
-    return { meetData: points, usesFallbackHistory: usedFallback };
   }, [apiTelemetry, geselecteerdePeriode, geselecteerdSensortype, huidigeSensor]);
 
   // Statistische calculaties
@@ -465,53 +401,43 @@ export default function SensordataPage() {
     return { min, max, avg, overschrijdingen };
   }, [meetData]);
 
-  // CSV export: gebruikt alle echte opgeslagen metingen zodra de hele periode echt is, of de weergegeven reeks bij aangevulde historie
-  const handleExportCsv = () => {
-    const bron = !usesFallbackHistory && apiTelemetry && apiTelemetry.length > 0
+  // Excel export (.xlsx): met opmaak, statuskleuren en ingebouwde filters per kolom
+  const handleExportCsv = async () => {
+    const bron = apiTelemetry && apiTelemetry.length > 0
       ? [...apiTelemetry].sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
-      : null;
+      : [];
 
-    if (!bron && meetData.length === 0) return;
+    if (bron.length === 0) return;
 
-    const escapeCsv = (value: string | number) => {
-      const str = String(value);
-      return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
-    };
+    const { exportSensordataToExcel } = await import('../lib/sensordataExcel');
+    const rows = bron.map(m => {
+      const rawVal = geselecteerdSensortype === 'temperatuur'
+        ? m.temperature
+        : geselecteerdSensortype === 'luchtvochtigheid'
+          ? m.humidity
+          : m.pressure;
+      const val = typeof rawVal === 'number' ? Math.round(rawVal * 10) / 10 : 0;
+      const cl = classifyValue(val);
+      return {
+        room: geselecteerdLokaal,
+        timestamp: new Date(m.timestamp),
+        value: val,
+        status: cl.status,
+        statusText: cl.statusText,
+      };
+    });
 
-    const headers = ['Lokaal', 'Datum & Tijd', `${huidigeSensor.naam} (${huidigeSensor.eenheid})`, 'Status'];
-    const rows = bron
-      ? bron.map(m => {
-          const d = new Date(m.timestamp);
-          const datumTijd = d.toLocaleString('nl-NL', {
-            day: '2-digit',
-            month: '2-digit',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-          });
-          const rawVal = geselecteerdSensortype === 'temperatuur'
-            ? m.temperature
-            : geselecteerdSensortype === 'luchtvochtigheid'
-              ? m.humidity
-              : m.pressure;
-          const val = typeof rawVal === 'number' ? Math.round(rawVal * 10) / 10 : 0;
-          const cl = classifyValue(val);
-          return [geselecteerdLokaal, datumTijd, val, cl.statusText];
-        })
-      : meetData.map(d => [geselecteerdLokaal, d.datum, d.waarde, d.statusText]);
-
-    const csvContent = '\uFEFF' + [headers, ...rows].map(row => row.map(escapeCsv).join(',')).join('\r\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    const safeRoom = geselecteerdLokaal.replace(/\s+/g, '_');
-    link.setAttribute('href', url);
-    link.setAttribute('download', `sensordata_${safeRoom}_${geselecteerdSensortype}_${geselecteerdePeriode}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    await exportSensordataToExcel({
+      room: geselecteerdLokaal,
+      sensorId: geselecteerdSensortype,
+      sensorName: huidigeSensor.naam,
+      unit: huidigeSensor.eenheid,
+      periodId: geselecteerdePeriode,
+      periodLabel: huidigePeriode.label,
+      minLimit: huidigeSensor.optimaalMin,
+      maxLimit: huidigeSensor.defaultGrens,
+      rows,
+    });
   };
 
   const handleNavigation = (page: string) => {
@@ -614,17 +540,9 @@ export default function SensordataPage() {
       <main className="mx-auto max-w-7xl px-5 py-8">
         {/* TITELBALK */}
         <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-              Analyse
-            </p>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-white">
-              Sensordata
-            </h1>
-            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-              Bekijk en vergelijk historische klimaatmetingen.
-            </p>
-          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-white">
+            Sensordata
+          </h1>
 
           <button
             onClick={handleExportCsv}
@@ -644,7 +562,7 @@ export default function SensordataPage() {
               </div>
               <span className="text-sm font-semibold text-slate-900 dark:text-white">Buitencondities</span>
               {weather && <span title="Tijd van de weergegevens · Den Haag" className="rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-500 dark:bg-slate-700 dark:text-slate-300">{weatherTime(weather.time)}</span>}
-              <a href="https://open-meteo.com/" target="_blank" rel="noreferrer" className="text-xs text-slate-500 hover:underline dark:text-slate-400">Open-Meteo</a>
+              <a href="https://open-meteo.com/" target="_blank" rel="noreferrer" className="text-xs text-slate-500 hover:underline dark:text-slate-400">Open-Meteo · Den Haag</a>
             </div>
             {weather ? <WeatherValues weather={weather} includeWind /> : <p role="status" className="text-sm text-slate-500 dark:text-slate-400">{weatherError || 'Weergegevens laden…'}</p>}
           </div>
@@ -826,11 +744,6 @@ export default function SensordataPage() {
                         Sensor offline: {activeDeviceId}
                       </span>
                     )}
-                    {usesFallbackHistory && (
-                      <span className="inline-flex items-center rounded-md bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
-                        Oudere dagen deels aangevuld tot DB-historie compleet is
-                      </span>
-                    )}
                   </div>
                   <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
                     <span className="font-semibold text-slate-700 dark:text-slate-300">{geselecteerdGebouw}</span>
@@ -844,12 +757,8 @@ export default function SensordataPage() {
                         <span className="font-medium text-slate-700 dark:text-slate-300">
                           Laatste meting ({(() => {
                             const dt = new Date(latestMeasurement.timestamp);
-                            const now = new Date();
-                            const isToday = dt.getFullYear() === now.getFullYear()
-                              && dt.getMonth() === now.getMonth()
-                              && dt.getDate() === now.getDate();
                             const tijd = dt.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-                            return isToday ? tijd : `${formatDatumKort(dt)} ${dt.getFullYear()}, ${tijd}`;
+                            return `${formatDatumKort(dt)} ${dt.getFullYear()}, ${tijd}`;
                           })()}):{' '}
                           {(() => {
                             const v = geselecteerdSensortype === 'temperatuur'
