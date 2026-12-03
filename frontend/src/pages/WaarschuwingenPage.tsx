@@ -4,6 +4,7 @@ import AppHeader from '../components/AppHeader';
 import FormDialog from '../components/FormDialog';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { api } from '../lib/api';
+import type { Lokaal } from '../types/lokalen';
 
 type Warning = { id: number; lokaalId: number; room: string; building: string; title: string; kind: string;
   advice: string; value: number | null; firstValue: number | null; limit: number | null; unit: string; createdAt: string; measuredAt: string; isRead: boolean };
@@ -60,7 +61,12 @@ export default function WaarschuwingenPage() {
   const [data, setData] = useState<WarningResponse | null>(null);
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
-  const [room, setRoom] = useState('');
+  // Neem het geselecteerde lokaal over vanuit het dashboard.
+  const [room, setRoom] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('lokaalId') ?? '';
+  });
+  const [lokalen, setLokalen] = useState<Lokaal[]>([]);
   const [tab, setTab] = useState<'all' | 'temperature' | 'humidity' | 'pressure' | 'sensor'>('all');
   const [expanded, setExpanded] = useState<number | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
@@ -73,6 +79,24 @@ export default function WaarschuwingenPage() {
   const revision = useRef(0);
   const mutating = useRef(false);
   const [darkMode, toggleDarkMode] = useDarkMode();
+  // Haal alle lokalen op voor het lokaalfilter.
+  useEffect(() => {
+    if (!user) return;
+
+    const controller = new AbortController();
+
+    api<Lokaal[]>('/api/lokalen', 'GET', undefined, controller.signal)
+      .then(result => {
+        if (!controller.signal.aborted) {
+          setLokalen(result);
+        }
+      })
+      .catch(() => {
+        // De bestaande waarschuwingen blijven beschikbaar.
+      });
+
+    return () => controller.abort();
+  }, [user]);
   useEffect(() => {
     const controller = new AbortController();
     api<{ role: string }>('/api/auth/me', 'GET', undefined, controller.signal).then(setUser)
@@ -117,7 +141,18 @@ export default function WaarschuwingenPage() {
   }
   const isBeheerder = user?.role === 'Beheerder';
   const items = data?.items ?? [];
-  const rooms = [...new Map(items.map(w => [w.lokaalId, `${w.building} · ${w.room}`])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const rooms = [
+    ...new Map<number, string>([
+      ...items.map(w => [
+        w.lokaalId,
+        `${w.building} · ${w.room}`
+      ] as const),
+      ...lokalen.map(lokaal => [
+        lokaal.id,
+        `${lokaal.gebouw} · ${lokaal.naam}`
+      ] as const)
+    ]).entries()
+  ].sort((a, b) => a[1].localeCompare(b[1], 'nl'));
   const inRoom = items.filter(w => !room || String(w.lokaalId) === room);
   const visible = inRoom.filter(w => tab === 'all' || (tab === 'sensor' ? isSensorWarning(w.kind) : category(w.kind) === tab));
   const count = Number(exportCount);
