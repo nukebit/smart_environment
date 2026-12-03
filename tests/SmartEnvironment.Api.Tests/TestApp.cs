@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -8,7 +9,10 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using SmartEnvironment.Api.Data;
+using SmartEnvironment.Api.Sensors;
+using SmartEnvironment.Api.Warnings;
 
 namespace SmartEnvironment.Api.Tests;
 
@@ -27,15 +31,24 @@ public class TestApp : IAsyncLifetime
 
     private readonly TestFactory factory;
 
-    public TestApp()
+    public TestApp() : this(null) { }
+
+    internal TestApp(Action<IServiceCollection>? configureServices)
     {
-        factory = new TestFactory($"Data Source={databasePath}");
+        factory = new TestFactory($"Data Source={databasePath}", configureServices);
     }
 
     // Al ingelogde clients die alle tests van een klasse delen.
     // Zo loggen we niet in elke test opnieuw in (de backend staat maar 20 logins per minuut toe).
     public HttpClient BeheerderClient { get; private set; } = null!;
     public HttpClient DocentClient { get; private set; } = null!;
+
+    // Alleen de eigen test-database benaderen, bijvoorbeeld om een melding klaar te zetten.
+    public async Task<T> WithDatabaseAsync<T>(Func<AuthDbContext, Task<T>> action)
+    {
+        using var scope = factory.Services.CreateScope();
+        return await action(scope.ServiceProvider.GetRequiredService<AuthDbContext>());
+    }
 
     // Draait één keer vóór de tests van een klasse.
     public async Task InitializeAsync()
@@ -140,7 +153,7 @@ public class TestApp : IAsyncLifetime
     private record CsrfResponse(string Token);
 
     // Zet de backend in testmodus: eigen database en vaste instellingen.
-    private sealed class TestFactory(string connectionString) : WebApplicationFactory<Program>
+    private sealed class TestFactory(string connectionString, Action<IServiceCollection>? configureServices) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -160,6 +173,15 @@ public class TestApp : IAsyncLifetime
             builder.ConfigureTestServices(services =>
             {
                 services.ConfigureDbContext<AuthDbContext>(options => options.UseSqlite(connectionString));
+                // Testcookies en CSRF gebruiken eigen sleutels in het geheugen, niet het gebruikersprofiel.
+                services.AddDataProtection().UseEphemeralDataProtectionProvider();
+                // Geen echte sensoraanvragen of achtergrondwijzigingen tijdens HTTP-tests.
+                // WarningMonitorTests roept de monitor zelf aan met een vaste klok en testbron.
+                foreach (var service in services.Where(s => s.ServiceType == typeof(IHostedService)
+                    && (s.ImplementationType == typeof(WarningMonitor)
+                        || s.ImplementationType == typeof(SensorHistorySyncService))).ToList())
+                    services.Remove(service);
+                configureServices?.Invoke(services);
             });
         }
     }
