@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -172,8 +173,10 @@ public class TestApp : IAsyncLifetime
             // Gebruik de test-database in plaats van auth.db.
             builder.ConfigureTestServices(services =>
             {
-                services.ConfigureDbContext<AuthDbContext>(options => options.UseSqlite(connectionString));
+                services.RemoveAll<AuthDbContext>();
+                services.AddDbContext<AuthDbContext>(options => options.UseSqlite(connectionString));
                 // Testcookies en CSRF gebruiken eigen sleutels in het geheugen, niet het gebruikersprofiel.
+                services.RemoveAll<IDataProtectionProvider>();
                 services.AddDataProtection().UseEphemeralDataProtectionProvider();
                 // Geen echte sensoraanvragen of achtergrondwijzigingen tijdens HTTP-tests.
                 // WarningMonitorTests roept de monitor zelf aan met een vaste klok en testbron.

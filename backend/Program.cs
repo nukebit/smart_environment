@@ -24,9 +24,18 @@ builder.Services.AddHostedService<SensorHistorySyncService>();
 builder.Services.AddScoped<IWarningMeasurementSource, ExistingSensorWarningSource>();
 builder.Services.AddHostedService<WarningMonitor>();
 
-// 2. Connect to the database specified in appsettings.json.
-string? connectionString = builder.Configuration.GetConnectionString("Auth");
-builder.Services.AddDbContext<AuthDbContext>(options => options.UseSqlite(connectionString));
+// 2. Use Azure SQL when configured, otherwise use the local SQLite database.
+var azureSqlConnection = builder.Configuration.GetConnectionString("AzureSql");
+if (string.IsNullOrWhiteSpace(azureSqlConnection))
+{
+    builder.Services.AddDbContext<AuthDbContext>(options =>
+        options.UseSqlite(builder.Configuration.GetConnectionString("Auth")));
+}
+else
+{
+    builder.Services.AddDbContext<AuthDbContext, AzureSqlAuthDbContext>(options =>
+        options.UseAzureSql(azureSqlConnection));
+}
 
 // 3. Add the login system. Its settings are grouped in AuthSetup.cs.
 AuthSetup.Configure(builder);

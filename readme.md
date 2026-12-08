@@ -94,7 +94,7 @@ Op **Sensordata** kiest iedere gebruiker een lokaal via de filters. Bij het open
 
 ## Database
 
-De database is één bestand: **`backend/auth.db`** (SQLite).
+Lokaal gebruikt het project standaard **`backend/auth.db`** (SQLite). Stel `ConnectionStrings:AzureSql` in om de backend met Azure SQL Database te verbinden.
 
 - **Iedereen heeft een eigen database** op zijn eigen laptop. `auth.db` staat in `.gitignore` en gaat niet naar GitHub.
 - **De structuur is voor iedereen gelijk**, want die staat in de map **`backend/Migrations`** (die wél in Git staat).
@@ -133,11 +133,23 @@ Alleen nodig als je de database-structuur verandert (bijvoorbeeld een nieuw veld
 ```powershell
 dotnet tool install --global dotnet-ef        # eenmalig
 cd backend
-dotnet ef migrations add NaamVanJeWijziging
+dotnet ef migrations add NaamVanJeWijziging --context AuthDbContext --output-dir Migrations
+dotnet ef migrations add NaamVanJeWijziging --context AzureSqlAuthDbContext --output-dir Migrations/AzureSql
 dotnet run
 ```
 
-Zet de nieuwe bestanden in `Migrations` mee in je commit.
+Zet beide sets migraties mee in je commit.
+
+### Azure SQL gebruiken
+
+Voer dit uit in `backend`. Vul de servernaam en databasenaam uit Azure in en meld je bij het starten aan met het Microsoft Entra-account dat toegang heeft tot de database.
+
+```powershell
+dotnet user-secrets set 'ConnectionStrings:AzureSql' 'Server=tcp:<server>.database.windows.net,1433;Database=<database>;Authentication=Active Directory Interactive;Encrypt=True;TrustServerCertificate=False;Connection Timeout=60'
+dotnet run
+```
+
+De backend past de Azure SQL-migraties toe en maakt de rollen en het eerste beheerdersaccount aan zoals hierboven beschreven. Configureer daarvoor `Auth:InitialUser:Email` en `Auth:InitialUser:Password`. Bestaande gegevens uit `auth.db` worden niet automatisch overgezet. Voor een backend die in Azure draait, stel je `ConnectionStrings__AzureSql` in als omgevingsvariabele en gebruik je de authenticatie van die omgeving.
 
 ---
 

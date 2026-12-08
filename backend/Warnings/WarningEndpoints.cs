@@ -40,8 +40,19 @@ public static class WarningEndpoints
             var userId = user.FindFirstValue(ClaimTypes.NameIdentifier)!;
             if (request.IsRead)
             {
-                // Atomic and idempotent, including concurrent tabs.
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT OR IGNORE INTO WarningReads (WarningId, UserId, ReadAt) VALUES ({id}, {userId}, {DateTime.UtcNow})");
+                db.WarningReads.Add(new WarningRead { WarningId = id, UserId = userId, ReadAt = DateTime.UtcNow });
+                try
+                {
+                    await db.SaveChangesAsync();
+                }
+                catch (DbUpdateException exception) when (DatabaseErrors.IsDuplicateKey(exception.InnerException))
+                {
+                    // The composite key makes marking a warning as read idempotent.
+                }
+                catch (DbUpdateException exception) when (DatabaseErrors.IsForeignKeyConflict(exception.InnerException))
+                {
+                    return Results.NotFound();
+                }
             }
             else await db.WarningReads.Where(r => r.WarningId == id && r.UserId == userId).ExecuteDeleteAsync();
             return Results.NoContent();
@@ -55,10 +66,11 @@ public static class WarningEndpoints
             var userId = user.FindFirstValue(ClaimTypes.NameIdentifier)!;
             if (!await db.WarningReads.AnyAsync(r => r.WarningId == id && r.UserId == userId)) return Results.Conflict();
 
-            await using var tx = await db.Database.BeginTransactionAsync();
-            await db.WarningReads.Where(r => r.WarningId == id).ExecuteDeleteAsync();
-            await db.SensorWarnings.Where(w => w.Id == id).ExecuteDeleteAsync();
-            await tx.CommitAsync();
+            // The database cascades the delete to all read statuses.
+            var deleted = await db.SensorWarnings
+                .Where(w => w.Id == id && w.Confirmed && db.WarningReads.Any(r => r.WarningId == w.Id && r.UserId == userId))
+                .ExecuteDeleteAsync();
+            if (deleted == 0) return Results.Conflict();
             return Results.NoContent();
         }).RequireAuthorization(policy => policy.RequireRole("Beheerder"))
           .AddEndpointFilter(ApiFilters.CsrfFilter);

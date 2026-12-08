@@ -3,12 +3,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace SmartEnvironment.Api.Data;
 
-// Gives Identity access to the user AND role tables in SQLite.
+// Gives Identity access to the user and role tables.
 // IdentityDbContext (instead of IdentityUserContext) adds AspNetRoles and AspNetUserRoles.
 public class AuthDbContext : IdentityDbContext<AppUser>
 {
     // Receives the database settings from Program.cs and passes them to Identity.
-    public AuthDbContext(DbContextOptions<AuthDbContext> options) : base(options)
+    public AuthDbContext(DbContextOptions<AuthDbContext> options) : this((DbContextOptions)options)
+    {
+    }
+
+    protected AuthDbContext(DbContextOptions options) : base(options)
     {
     }
 
@@ -35,12 +39,13 @@ public class AuthDbContext : IdentityDbContext<AppUser>
         builder.Entity<Warnings.WarningRead>().HasOne<AppUser>().WithMany().HasForeignKey(r => r.UserId).OnDelete(DeleteBehavior.Cascade);
         builder.Entity<Sensors.SensorReading>().HasIndex(r => new { r.DeviceId, r.Timestamp }).IsUnique();
 
+        var nameCollation = Database.IsSqlServer() ? "Latin1_General_100_CI_AS_SC" : "NOCASE";
         var gebouw = builder.Entity<Gebouw>();
-        gebouw.Property(item => item.Naam).UseCollation("NOCASE");
+        gebouw.Property(item => item.Naam).UseCollation(nameCollation);
         gebouw.HasIndex(item => item.Naam).IsUnique();
 
         var lokaal = builder.Entity<Lokaal>();
-        lokaal.Property(item => item.Naam).UseCollation("NOCASE");
+        lokaal.Property(item => item.Naam).UseCollation(nameCollation);
         lokaal.HasOne(item => item.Gebouw).WithMany()
             .HasForeignKey(item => item.GebouwId).OnDelete(DeleteBehavior.Restrict);
         // Een lokaalnaam mag maar een keer voorkomen binnen hetzelfde gebouw.

@@ -19,7 +19,7 @@ public static class AuthDatabase
         await database.Database.MigrateAsync();
 
         // Voorbeeldgegevens zijn alleen voor lokale ontwikkeling.
-        if (environment.IsDevelopment())
+        if (environment.IsDevelopment() && database.Database.IsSqlite())
         {
             await DevelopmentData.InitializeAsync(database);
         }
