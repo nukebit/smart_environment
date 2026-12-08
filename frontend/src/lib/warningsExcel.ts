@@ -75,6 +75,11 @@ export async function createWarningsExcel(items: ExportWarning[], count: number,
     row.getCell(1).border = { ...row.getCell(1).border, left: { style: 'medium', color: { argb: 'FF' + colors.border.slice(1).toUpperCase() } } };
     row.getCell(3).numFmt = '@';
   });
+ 
+  sheet.autoFilter = {
+    from: { row: 7, column: 1 },
+    to: { row: 7 + selected.length, column: 3 }
+  };
   const archive = await JSZip.loadAsync(await workbook.xlsx.writeBuffer());
   const sheetPath = 'xl/worksheets/sheet1.xml';
   const xml = await archive.file(sheetPath)!.async('string');
