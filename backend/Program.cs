@@ -35,8 +35,14 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 });
 
 // 2. Connect to the database specified in appsettings.json.
+// Lokaal en in de testen: SQLite. In Azure: Azure SQL (Database:Provider = SqlServer).
 string? connectionString = builder.Configuration.GetConnectionString("Auth");
-builder.Services.AddDbContext<AuthDbContext>(options => options.UseSqlite(connectionString));
+bool useSqlServer = string.Equals(builder.Configuration["Database:Provider"], "SqlServer", StringComparison.OrdinalIgnoreCase);
+builder.Services.AddDbContext<AuthDbContext>(options =>
+{
+    if (useSqlServer) options.UseSqlServer(connectionString);
+    else options.UseSqlite(connectionString);
+});
 
 // 3. Add the login system. Its settings are grouped in AuthSetup.cs.
 AuthSetup.Configure(builder);

@@ -16,7 +16,15 @@ public static class AuthDatabase
 
         // Apply all migrations in the Migrations folder. New tables or columns are added
         // without deleting existing data.
-        await database.Database.MigrateAsync();
+        // SQLite gebruikt de migraties. Azure SQL krijgt de tabellen in één keer via EnsureCreated.
+        if (database.Database.IsSqlServer())
+        {
+            await database.Database.EnsureCreatedAsync();
+        }
+        else
+        {
+            await database.Database.MigrateAsync();
+        }
 
         // Voorbeeldgegevens zijn alleen voor lokale ontwikkeling.
         if (environment.IsDevelopment())

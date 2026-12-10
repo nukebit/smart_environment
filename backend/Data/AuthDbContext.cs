@@ -24,6 +24,17 @@ public class AuthDbContext : IdentityDbContext<AppUser>
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+        // SQL Server kan geen tekstkolommen zonder maximale lengte in een sleutel of index gebruiken.
+        // Alleen voor Azure SQL; het SQLite-model en de migraties blijven precies hetzelfde.
+        bool sqlServer = Database.IsSqlServer();
+        if (sqlServer)
+        {
+            builder.Entity<Warnings.MeasurementLimit>().Property(m => m.Id).HasMaxLength(50);
+            builder.Entity<Warnings.SensorWarning>().Property(w => w.Kind).HasMaxLength(50);
+            builder.Entity<Warnings.WarningRead>().Property(r => r.UserId).HasMaxLength(450);
+            builder.Entity<Sensors.SensorReading>().Property(r => r.DeviceId).HasMaxLength(200);
+            builder.Entity<LokaalKeuze>().Property(k => k.UserId).HasMaxLength(450);
+        }
         builder.Entity<Warnings.MeasurementLimit>().HasData(
             new Warnings.MeasurementLimit { Id = "temperature", Minimum = 19, Maximum = 23.5 },
             new Warnings.MeasurementLimit { Id = "humidity", Minimum = 40, Maximum = 70 },
@@ -36,11 +47,12 @@ public class AuthDbContext : IdentityDbContext<AppUser>
         builder.Entity<Sensors.SensorReading>().HasIndex(r => new { r.DeviceId, r.Timestamp }).IsUnique();
 
         var gebouw = builder.Entity<Gebouw>();
-        gebouw.Property(item => item.Naam).UseCollation("NOCASE");
+        // NOCASE bestaat alleen in SQLite; SQL Server vergelijkt standaard al zonder hoofdletters.
+        if (!sqlServer) gebouw.Property(item => item.Naam).UseCollation("NOCASE");
         gebouw.HasIndex(item => item.Naam).IsUnique();
 
         var lokaal = builder.Entity<Lokaal>();
-        lokaal.Property(item => item.Naam).UseCollation("NOCASE");
+        if (!sqlServer) lokaal.Property(item => item.Naam).UseCollation("NOCASE");
         lokaal.HasOne(item => item.Gebouw).WithMany()
             .HasForeignKey(item => item.GebouwId).OnDelete(DeleteBehavior.Restrict);
         // Een lokaalnaam mag maar een keer voorkomen binnen hetzelfde gebouw.

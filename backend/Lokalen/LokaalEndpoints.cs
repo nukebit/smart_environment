@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using SmartEnvironment.Api.Common;
 using SmartEnvironment.Api.Data;
@@ -54,12 +53,26 @@ public static class LokaalEndpoints
         // De unieke gebruikerssleutel houdt de selectie ook bij gelijktijdige verzoeken enkelvoudig.
         try
         {
-            await database.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO "LokaalKeuzes" ("UserId", "LokaalId") VALUES ({userId}, {request.LokaalId})
-                ON CONFLICT ("UserId") DO UPDATE SET "LokaalId" = excluded."LokaalId";
-                """, cancellationToken);
+            if (database.Database.IsSqlServer())
+            {
+                // Azure SQL: MERGE werkt als "toevoegen of bijwerken" in één opdracht.
+                await database.Database.ExecuteSqlInterpolatedAsync($"""
+                    MERGE [LokaalKeuzes] WITH (HOLDLOCK) AS doel
+                    USING (SELECT {userId} AS UserId, {request.LokaalId} AS LokaalId) AS bron
+                    ON doel.[UserId] = bron.UserId
+                    WHEN MATCHED THEN UPDATE SET [LokaalId] = bron.LokaalId
+                    WHEN NOT MATCHED THEN INSERT ([UserId], [LokaalId]) VALUES (bron.UserId, bron.LokaalId);
+                    """, cancellationToken);
+            }
+            else
+            {
+                await database.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO "LokaalKeuzes" ("UserId", "LokaalId") VALUES ({userId}, {request.LokaalId})
+                    ON CONFLICT ("UserId") DO UPDATE SET "LokaalId" = excluded."LokaalId";
+                    """, cancellationToken);
+            }
         }
-        catch (SqliteException exception) when (exception.SqliteExtendedErrorCode == 787)
+        catch (Exception exception) when (DatabaseErrors.IsForeignKeyViolation(exception))
         {
             return Results.NotFound();
         }
@@ -149,7 +162,7 @@ public static class LokaalEndpoints
             await database.SaveChangesAsync(cancellationToken);
             return null;
         }
-        catch (DbUpdateException exception) when (exception.InnerException is SqliteException { SqliteExtendedErrorCode: 2067 })
+        catch (DbUpdateException exception) when (DatabaseErrors.IsUniqueViolation(exception))
         {
             return Results.Conflict(new { message = "Dit lokaal bestaat al in dit gebouw." });
         }
