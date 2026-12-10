@@ -1,13 +1,16 @@
 # Smart Environment
 
 Dashboard voor het binnenklimaat van de school.
-Backend: **ASP.NET Core Minimal API (C#)** · Frontend: **React + TypeScript + Tailwind CSS** · Database: **SQLite via Entity Framework Core**
+Backend: **ASP.NET Core Minimal API (C#)** · Frontend: **React + TypeScript + Tailwind CSS** · Database: **SQLite (lokaal) / Azure SQL (live) via Entity Framework Core**
+
+Live: https://smartenv-app.thankfulforest-5e9148bc.swedencentral.azurecontainerapps.io (zie [Deployment](#deployment-azure))
 
 ## Benodigd
 
 - **.NET 10 SDK**
 - **Node.js 22.12+** met npm
 - **Git**
+- Optioneel: **Docker Desktop** (container lokaal testen) en **Azure CLI** (live omgeving beheren)
 
 ---
 
@@ -94,7 +97,7 @@ Op **Sensordata** kiest iedere gebruiker een lokaal via de filters. Bij het open
 
 ## Database
 
-De database is één bestand: **`backend/auth.db`** (SQLite).
+Lokaal is de database één bestand: **`backend/auth.db`** (SQLite). De live versie gebruikt Azure SQL, zie [Deployment](#deployment-azure).
 
 - **Iedereen heeft een eigen database** op zijn eigen laptop. `auth.db` staat in `.gitignore` en gaat niet naar GitHub.
 - **De structuur is voor iedereen gelijk**, want die staat in de map **`backend/Migrations`** (die wél in Git staat).
@@ -229,6 +232,9 @@ Statuscodes: **401** = niet ingelogd · **403** = geen rechten · **400** = onge
 
 ```
 smart_environment/
+├── .github/workflows/   ci-cd.yml: testen, Docker-image bouwen en deployen naar Azure
+├── Dockerfile           Bouwt frontend + backend in één container
+├── .dockerignore        Bestanden die niet in de container horen
 ├── backend/
 │   ├── Auth/            Inloggen: endpoints, instellingen (cookies, CSRF, lockout)
 │   ├── Common/          Gedeelde hulpfuncties voor alle endpoints (CSRF, validatie, foutmeldingen)
@@ -325,17 +331,119 @@ Het resultaat staat daarna in de map `TestResults`.
 
 ---
 
+## Deployment (Azure)
+
+De app draait live op **Azure Container Apps**:
+https://smartenv-app.thankfulforest-5e9148bc.swedencentral.azurecontainerapps.io
+
+### Hoe werkt het?
+
+```
+push naar master
+   │
+   ▼
+GitHub Actions (.github/workflows/ci-cd.yml)
+   1. verify   → backend-testen + frontend bouwen
+   2. publish  → Docker-image bouwen en naar Azure Container Registry sturen
+   3. deploy   → Container App krijgt het nieuwe image
+   │
+   ▼
+Azure Container App (smartenv-app) ──► Azure SQL Database (smartenvdb)
+```
+
+- **Eén container** voor backend en frontend. De `Dockerfile` bouwt eerst de React-frontend en zet die in `backend/wwwroot`. De backend serveert daarna zowel de API als de website.
+- **Bij een Pull Request** draait alleen `verify` (testen). Pas na een merge naar `master` wordt er gedeployd.
+- GitHub logt in bij Azure **zonder wachtwoord** via OIDC (een managed identity). In de repo staan alleen *Variables* (ID's), geen geheimen.
+
+### Database: lokaal vs. live
+
+| | Lokaal (je laptop) | Live (Azure) |
+|---|---|---|
+| Database | SQLite (`backend/auth.db`) | Azure SQL (gratis serverless) |
+| Instelling | niets nodig | `Database__Provider=SqlServer` |
+| Tabellen maken | migrations (`MigrateAsync`) | `EnsureCreated` bij de eerste start |
+| Voorbeelddata | ja (Voorbeeldgebouw) | nee, leeg |
+
+Zonder `Database__Provider` werkt alles zoals altijd met SQLite. Lokaal en in de testen verandert er dus niets.
+
+De live data blijft bewaard bij herstart en nieuwe deploys, omdat die in Azure SQL staat en niet in de container.
+De gratis database pauzeert als hij niet gebruikt wordt. Het eerste verzoek daarna kan 10–30 seconden duren.
+
+### Azure-onderdelen (resource group `rg-smartenv-ali`, regio Sweden Central)
+
+| Onderdeel | Naam | Doel |
+|---|---|---|
+| Container Registry | `acrsmartenvali` | Opslag van de Docker-images |
+| Container Apps-omgeving | `cae-smartenv` | Omgeving waarin de app draait |
+| Container App | `smartenv-app` | De app zelf |
+| SQL Server + database | `sql-smartenv-ali` / `smartenvdb` | Live database |
+| Managed identity | `id-smartenv` | App mag images ophalen (AcrPull) |
+| Managed identity | `id-github-smartenv` | GitHub Actions mag pushen en deployen |
+
+### Geheimen in Azure
+
+Alle geheimen staan als **secret** in de Container App, nooit in Git:
+
+| Secret | Gebruikt voor |
+|---|---|
+| `urbansense-key` | Urban Sense API-sleutel |
+| `initial-password` | Wachtwoord van het eerste beheerdersaccount |
+| `db-conn` | Verbinding met Azure SQL |
+
+Bekijken welke secrets er zijn (zonder waarden):
+
+```powershell
+az containerapp secret list -g rg-smartenv-ali -n smartenv-app -o table
+```
+
+### Handige commando's
+
+```powershell
+# Status van de app
+az containerapp revision list -g rg-smartenv-ali -n smartenv-app --query "[?properties.active].{naam:name, gezond:properties.healthState, status:properties.runningState}" -o table
+
+# Logs bekijken
+az containerapp logs show -g rg-smartenv-ali -n smartenv-app --type console --tail 40
+```
+
+### Lokaal de Docker-container testen
+
+```powershell
+docker build -t smart-environment .
+docker run --rm -p 8080:8080 --env-file .env smart-environment
+```
+
+Open daarna http://localhost:8080. Het bestand `.env` staat in `.gitignore` en bevat je eigen instellingen (zie `Geheimen`).
+
+### Bekende punten
+
+- Na een nieuwe deploy moet je één keer opnieuw inloggen (de inlogsleutels staan nog in de container).
+- Een sensor koppelt aan een lokaal via de lokaalnaam: **2.14** → rijswijk-01, **1.02** → rijswijk-02, **3.05** → rijswijk-03.
+
+---
+
 ## Geheimen
 
 Zet **nooit** wachtwoorden of API-keys in de code, in `appsettings.json` of in Git.
 Gebruik `dotnet user-secrets` in de map `backend`, zoals bij het eerste account.
 
-Voor de Urban Sense API (sensordata, nog niet gekoppeld):
+Voor de Urban Sense API (sensordata):
 
 ```powershell
 dotnet user-secrets set "UrbanSense:BaseUrl" "https://urban-sense-api.azure-api.net/urban-sense"
 dotnet user-secrets set "UrbanSense:ApiKey" "KEY-UIT-DE-MAIL-VAN-DE-DOCENT"
 ```
+
+Voor Docker gebruik je een `.env`-bestand in de projectmap (staat in `.gitignore`):
+
+```
+ASPNETCORE_ENVIRONMENT=Development
+Auth__InitialUser__Email=beheerder@test.nl
+Auth__InitialUser__Password=KIES-EEN-WACHTWOORD
+UrbanSense__ApiKey=KEY-UIT-DE-MAIL-VAN-DE-DOCENT
+```
+
+Live staan deze waarden als secrets in Azure (zie [Deployment](#deployment-azure)).
 
 ---
 
