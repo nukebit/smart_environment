@@ -1,0 +1,11 @@
+**/bin
+**/obj
+**/node_modules
+**/TestResults
+**/*.db
+backend/wwwroot
+.git
+.vs
+.vscode
+.env
+smart_environment
