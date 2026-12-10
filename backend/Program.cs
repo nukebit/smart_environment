@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.HttpOverrides; // NIEUW: voor Azure (proxy)
 using Microsoft.EntityFrameworkCore;
 using SmartEnvironment.Api.Auth;
 using SmartEnvironment.Api.Data;
@@ -24,6 +25,15 @@ builder.Services.AddHostedService<SensorHistorySyncService>();
 builder.Services.AddScoped<IWarningMeasurementSource, ExistingSensorWarningSource>();
 builder.Services.AddHostedService<WarningMonitor>();
 
+// NIEUW: in Azure komt het verzoek binnen via een proxy (https -> http).
+// Zo leest de app of de bezoeker echt via https binnenkwam.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 // 2. Connect to the database specified in appsettings.json.
 string? connectionString = builder.Configuration.GetConnectionString("Auth");
 builder.Services.AddDbContext<AuthDbContext>(options => options.UseSqlite(connectionString));
@@ -32,6 +42,9 @@ builder.Services.AddDbContext<AuthDbContext>(options => options.UseSqlite(connec
 AuthSetup.Configure(builder);
 
 var app = builder.Build();
+
+// NIEUW: als eerste in de pipeline, vóór https-redirect en login.
+app.UseForwardedHeaders();
 
 // 4. Create the database, roles and first account if needed.
 await AuthDatabase.InitializeAsync(app.Services, app.Configuration, app.Environment);
