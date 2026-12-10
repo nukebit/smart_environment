@@ -1,4 +1,3 @@
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using SmartEnvironment.Api.Common;
 using SmartEnvironment.Api.Data;
@@ -42,7 +41,7 @@ public static class GebouwEndpoints
         {
             await database.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException exception) when (exception.InnerException is SqliteException { SqliteExtendedErrorCode: 2067 })
+        catch (DbUpdateException exception) when (DatabaseErrors.IsUniqueViolation(exception))
         {
             return Results.Conflict(new { message = "Dit gebouw bestaat al." });
         }
@@ -61,7 +60,7 @@ public static class GebouwEndpoints
         {
             await database.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException exception) when (exception.InnerException is SqliteException { SqliteExtendedErrorCode: 2067 })
+        catch (DbUpdateException exception) when (DatabaseErrors.IsUniqueViolation(exception))
         {
             return Results.Conflict(new { message = "Dit gebouw bestaat al." });
         }
@@ -80,7 +79,7 @@ public static class GebouwEndpoints
         {
             await database.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException exception) when (exception.InnerException is SqliteException { SqliteExtendedErrorCode: 787 })
+        catch (DbUpdateException exception) when (DatabaseErrors.IsForeignKeyViolation(exception))
         {
             return Results.Conflict(new { message = "Verwijder of verplaats eerst de lokalen van dit gebouw." });
         }
