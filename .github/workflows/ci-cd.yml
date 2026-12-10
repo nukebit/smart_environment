@@ -1,0 +1,92 @@
+name: CI/CD Smart Environment
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+# Niet twee keer tegelijk publiceren.
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE_NAME: smart-environment
+
+jobs:
+  # 1. Testen en frontend bouwen (bij elke push en pull request)
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Backend-testen draaien
+        run: dotnet test tests/SmartEnvironment.Api.Tests --configuration Release
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Frontend bouwen
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+  # 2. Docker-image bouwen en naar Azure Container Registry sturen (alleen master)
+  publish:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write   # nodig voor inloggen zonder wachtwoord (OIDC)
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Inloggen bij Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Inloggen bij de registry
+        run: az acr login --name ${{ vars.ACR_NAME }}
+
+      - name: Image bouwen en pushen
+        run: |
+          IMAGE=${{ vars.ACR_NAME }}.azurecr.io/${{ env.IMAGE_NAME }}:${{ github.sha }}
+          docker build -t $IMAGE .
+          docker push $IMAGE
+
+  # 3. De app in Azure updaten naar de nieuwe image
+  deploy:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Inloggen bij Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Container App updaten
+        run: |
+          az config set extension.use_dynamic_install=yes_without_prompt
+          az containerapp update \
+            --name ${{ vars.CONTAINER_APP }} \
+            --resource-group ${{ vars.RESOURCE_GROUP }} \
+            --image ${{ vars.ACR_NAME }}.azurecr.io/${{ env.IMAGE_NAME }}:${{ github.sha }}
